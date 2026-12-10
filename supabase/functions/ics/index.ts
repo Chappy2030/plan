@@ -1,6 +1,6 @@
 // Fetches an iCal (.ics) feed for plan.chappy.fish, which browsers can't fetch directly (no CORS).
 // POST the calendar link as the plain-text body. Only the planner's own origin may call it.
-// Deploy with "Verify JWT" OFF: the planner has no login. Never logs the link (they are often secret).
+// "Verify JWT" stays on: the page sends the project's publishable key. Never logs the link (they are often secret).
 const ALLOW = new Set(["https://plan.chappy.fish", "http://localhost:8765"]);
 const MAX = 5 * 1024 * 1024;
 

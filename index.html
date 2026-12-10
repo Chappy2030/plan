@@ -552,6 +552,7 @@ document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,sele
 
 // subscribed calendars
 const PROXY='https://ylmqvrefuphrbldrslvi.supabase.co/functions/v1/ics';
+const PUBKEY='sb_publishable_1vrWWfnBt5fKZrKxgurGUQ_jmiFSnhI'; // public key, safe in the page
 const COLN={blue:'Blue',green:'Green',red:'Red',amber:'Amber'};
 const subCache={};
 try{const a=JSON.parse(localStorage.getItem('planner.subs')||'[]');if(Array.isArray(a))subs=a.filter(s=>s&&typeof s.id==='string').map(s=>({id:s.id,name:String(s.name||'Calendar').slice(0,60),url:typeof s.url==='string'?s.url:'',cat:CATS[s.cat]?s.cat:'green',on:s.on!==false,at:+s.at||0,err:String(s.err||''),n:+s.n||0,named:!!s.named}))}catch(e){}
@@ -564,7 +565,7 @@ function applyCal(s,cal){const arr=ICS.expand(cal,parse(today));s.n=arr.length;s
 async function fetchSub(s){
  if(!s.url||s.busy)return;s.busy=true;renderSubs();
  try{
-  const r=await fetch(PROXY,{method:'POST',headers:{'content-type':'text/plain'},body:s.url});
+  const r=await fetch(PROXY,{method:'POST',headers:{'content-type':'text/plain',authorization:'Bearer '+PUBKEY,apikey:PUBKEY},body:s.url});
   const t=await r.text();
   if(!r.ok)throw new Error(t.slice(0,160)||'Error '+r.status);
   s.err='';applyCal(s,ICS.parse(t));
