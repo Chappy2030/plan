@@ -114,6 +114,9 @@ textarea.f{min-height:72px;resize:vertical}
 #cal{width:min(560px,calc(100vw - 24px));max-height:calc(100svh - 24px)}
 #cal .box{display:grid;gap:16px;padding:22px}
 #cal h2{margin:0;font-size:22px;font-weight:800}
+#authIn{display:grid;gap:14px}
+#authOut p{margin:0}
+#aHelp{align-self:center}
 #cal h3{margin:0;font-size:17px;font-weight:600}
 #subForm{padding:0;gap:12px}
 #subList{list-style:none;margin:0;padding:0;display:grid;gap:8px}
@@ -164,6 +167,7 @@ label.chk{display:flex;align-items:center;gap:6px;font-weight:500;min-height:40p
  </div>
  <input id="q" type="search" placeholder="Search" aria-label="Search events and tasks">
  <button class="btn" data-act="openCal">Calendars</button>
+ <button class="btn" data-act="account" id="acctBtn" hidden>Sign in</button>
  <button class="btn pri" data-act="add">+ Add</button>
  <div id="status"><span id="statusText">Saved in this browser</span><span id="backup"> · <button class="link" data-act="export">Export backup</button> · <label class="link">Import<input type="file" id="imp" accept=".json,application/json" hidden></label></span></div>
 </header>
@@ -232,7 +236,28 @@ label.chk{display:flex;align-items:center;gap:6px;font-weight:500;min-height:40p
   <div class="acts"><span class="sp"></span><button class="btn" data-act="closeCal">Done</button></div>
  </div>
 </dialog>
+<dialog id="auth" aria-labelledby="authTitle">
+ <form id="authForm" class="box">
+  <h2 id="authTitle">Sign in</h2>
+  <p class="hint" id="authSub">Use your Money Thing account. Your planner then saves to your account and shows up on every device you sign in on.</p>
+  <div id="authIn">
+   <label id="aUserL">Username or email<input class="f" id="aUser" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"></label>
+   <label id="aPassL">Password<input class="f" id="aPass" type="password" autocomplete="current-password" maxlength="200"></label>
+   <label id="aCodeL" hidden>6-digit code from your authenticator app<input class="f" id="aCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></label>
+  </div>
+  <div id="authOut" hidden><p>Signed in as <b id="aWho"></b>. Everything you add saves to your account.</p></div>
+  <p class="hint" id="aMsg" role="status"></p>
+  <div class="acts">
+   <a class="link" id="aHelp" href="https://money.chappy.fish/" target="_blank" rel="noopener">No account, or forgot your password?</a>
+   <span class="sp"></span>
+   <button type="button" class="btn" data-act="authClose">Close</button>
+   <button type="button" class="btn del" data-act="signOut" id="aOut" hidden>Sign out</button>
+   <button type="submit" class="btn pri" id="aBtn">Sign in</button>
+  </div>
+ </form>
+</dialog>
 <div id="toast" role="status"><span id="toastMsg"></span><button data-act="undo">Undo</button></div>
+<script src="vendor/supabase-2.119.2.js"></script>
 <script id="icsLib">
 // iCalendar (.ics) reader: parses VEVENTs and expands repeats into day-by-day entries.
 var ICS=(()=>{
@@ -373,7 +398,7 @@ const fmtTime=t=>{if(!isTime(t))return'';let[h,m]=t.split(':').map(Number);const
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const today=ymd(new Date());
 const st={view:'month',cursor:today,sel:today,q:''};
-let subView=[],subs=[];
+let subView=[],subs=[],cloud=null,sb=null;
 let items=[],remote=false,hideSamples=false,col=null,editing=null,lastDeleted=null,toastTimer=0;
 try{const v=JSON.parse(localStorage.getItem('planner.ui')||'{}');if(['month','week','agenda'].includes(v.view))st.view=v.view;hideSamples=!!v.hideSamples}catch(e){}
 const saveUi=()=>{try{localStorage.setItem('planner.ui',JSON.stringify({view:st.view,hideSamples}))}catch(e){}};
@@ -464,8 +489,8 @@ function render(){
 }
 
 // persistence
-function persist(it){if(remote&&col){col.doc(it.id).set(it).catch(()=>status('Could not save. Check your connection.'))}else lsSave()}
-function unpersist(id){if(remote&&col){col.doc(id).delete().catch(()=>status('Could not delete. Check your connection.'))}else lsSave()}
+function persist(it){if(cloud){cloudPut('item',it.id,it);return}if(remote&&col){col.doc(it.id).set(it).catch(()=>status('Could not save. Check your connection.'))}else lsSave()}
+function unpersist(id){if(cloud){cloudDel('item',id);return}if(remote&&col){col.doc(id).delete().catch(()=>status('Could not delete. Check your connection.'))}else lsSave()}
 const status=t=>{$('#statusText').textContent=t};
 function exportBackup(){
  const blob=new Blob([JSON.stringify({app:'planner',v:1,items},null,1)],{type:'application/json'});
@@ -475,7 +500,7 @@ $('#imp').addEventListener('change',async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const d=JSON.parse(await f.text());const arr=Array.isArray(d)?d:d.items;if(!Array.isArray(arr))throw 0;
   let n=0;arr.forEach(x=>{if(x&&typeof x==='object'){const it=clean(x);if(!items.some(y=>y.id===it.id)){items.push(it);persist(it);n++}}});
-  lsSave();render();toast(`Imported ${n} item${n===1?'':'s'}`)}
+  render();toast(`Imported ${n} item${n===1?'':'s'}`)}
  catch(err){toast('That file is not a planner backup')}
 });
 function upsert(it){const i=items.findIndex(x=>x.id===it.id);if(i<0)items.push(it);else items[i]=it;persist(it)}
@@ -536,10 +561,13 @@ document.addEventListener('click',e=>{
  else if(a==='export')exportBackup();
  else if(a==='openCal'){renderSubs();$('#s-msg').textContent='';try{$('#cal').showModal()}catch(e){$('#cal').setAttribute('open','')}}
  else if(a==='closeCal')$('#cal').close();
+ else if(a==='account')openAuth();
+ else if(a==='authClose')$('#auth').close();
+ else if(a==='signOut'){$('#auth').close();sb&&sb.auth.signOut().finally(toLocal)}
  else if(a==='preset')addSub(b.dataset.url,b.dataset.name,'red');
  else if(a==='subRefresh'){const s=subs.find(x=>x.id===id);if(s)fetchSub(s)}
  else if(a==='subDel'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Tap again to remove';return}
-  subs=subs.filter(x=>x.id!==id);delete subCache[id];try{localStorage.removeItem('planner.sub.'+id)}catch(e){}saveSubs();rebuildSubs();render();renderSubs()}
+  subs=subs.filter(x=>x.id!==id);delete subCache[id];pushed.delete(id);if(cloud)cloudDel('sub',id);try{localStorage.removeItem('planner.sub.'+id)}catch(e){}saveSubs();rebuildSubs();render();renderSubs()}
  else if(a==='clearSamples'){hideSamples=true;saveUi();render()}
 });
 $('#grid').addEventListener('dblclick',e=>{const c=e.target.closest('.cell');if(c)openForm(null,c.dataset.d)});
@@ -556,9 +584,17 @@ const PROXY='https://ylmqvrefuphrbldrslvi.supabase.co/functions/v1/ics';
 const PUBKEY='sb_publishable_1vrWWfnBt5fKZrKxgurGUQ_jmiFSnhI'; // public key, safe in the page
 const COLN={blue:'Blue',green:'Green',red:'Red',amber:'Amber'};
 const subCache={};
-try{const a=JSON.parse(localStorage.getItem('planner.subs')||'[]');if(Array.isArray(a))subs=a.filter(s=>s&&typeof s.id==='string').map(s=>({id:s.id,name:String(s.name||'Calendar').slice(0,60),url:typeof s.url==='string'?s.url:'',cat:CATS[s.cat]?s.cat:'green',on:s.on!==false,at:+s.at||0,err:String(s.err||''),n:+s.n||0,named:!!s.named}))}catch(e){}
-for(const s of subs){try{const a=JSON.parse(localStorage.getItem('planner.sub.'+s.id)||'[]');subCache[s.id]=Array.isArray(a)?a:[]}catch(e){subCache[s.id]=[]}}
-const saveSubs=()=>{try{localStorage.setItem('planner.subs',JSON.stringify(subs.map(({busy,...s})=>s)))}catch(e){}};
+const subFrom=(id,s,o)=>({id:String(id).slice(0,80),name:String(s.name||'Calendar').slice(0,60),url:typeof s.url==='string'?s.url.slice(0,2048):'',cat:CATS[s.cat]?s.cat:'green',on:s.on!==false,named:!!s.named,added:+s.added||0,at:o?o.at:+s.at||0,err:o?o.err:String(s.err||''),n:o?o.n:+s.n||0});
+function loadCache(id){if(!subCache[id]){try{const a=JSON.parse(localStorage.getItem('planner.sub.'+id)||'[]');subCache[id]=Array.isArray(a)?a:[]}catch(e){subCache[id]=[]}}return subCache[id]}
+function loadLocalSubs(){try{const a=JSON.parse(localStorage.getItem('planner.subs')||'[]');return Array.isArray(a)?a.filter(s=>s&&typeof s.id==='string').map(s=>subFrom(s.id,s)):[]}catch(e){return[]}}
+subs=loadLocalSubs();subs.forEach(s=>loadCache(s.id));
+// What gets saved to the account for a subscription. An imported file has no link, so its entries ride along.
+const subMeta=s=>{const m={name:s.name,url:s.url,cat:s.cat,on:s.on,named:s.named,added:s.added||0};if(!s.url){const ev=subCache[s.id]||[];if(JSON.stringify(ev).length<250000)m.ev=ev;else s.err='Too big to save to your account: only on this device'}return m};
+const pushed=new Map();
+const saveSubs=()=>{
+ if(cloud){for(const s of subs){const j=JSON.stringify(subMeta(s));if(pushed.get(s.id)!==j){pushed.set(s.id,j);cloudPut('sub',s.id,JSON.parse(j))}}return}
+ try{localStorage.setItem('planner.subs',JSON.stringify(subs.map(({busy,...s})=>s)))}catch(e){}
+};
 const subName=id=>subs.find(s=>s.id===id)?.name||'a subscribed calendar';
 function rebuildSubs(){subView=subs.filter(s=>s.on).flatMap(s=>(subCache[s.id]||[]).map(x=>({id:s.id+':'+String(x.id),title:String(x.title||'(No title)').slice(0,200),date:isDate(x.date)?x.date:'0000-00-00',time:isTime(x.time)?x.time:'',end:isTime(x.end)?x.end:'',notes:String(x.notes||''),cat:s.cat,kind:'event',repeat:'none',done:[],ro:true,sub:s.id})))}
 function storeSub(s,arr){subCache[s.id]=arr;try{localStorage.setItem('planner.sub.'+s.id,JSON.stringify(arr))}catch(e){s.err='Showing now, but too big to keep for next time'}}
@@ -577,7 +613,7 @@ function addSub(url,name,cat){
  url=String(url||'').trim().replace(/^webcals?:\/\//i,'https://');
  if(!/^https?:\/\/\S+$/i.test(url)){$('#s-msg').textContent='Paste a link that starts with https:// or webcal://';return}
  if(subs.some(s=>s.url===url)){$('#s-msg').textContent='You already subscribe to that calendar.';return}
- const s={id:uid(),name:name||'New calendar',named:!!name,url,cat:CATS[cat]?cat:'green',on:true,at:0,err:'',n:0};
+ const s={id:uid(),name:name||'New calendar',named:!!name,url,cat:CATS[cat]?cat:'green',on:true,added:Date.now(),at:0,err:'',n:0};
  subs.push(s);saveSubs();$('#s-msg').textContent='';fetchSub(s);
 }
 const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'Updated just now':m<60?`Updated ${m} min ago`:m<1440?`Updated ${Math.round(m/60)} h ago`:`Updated ${Math.round(m/1440)} d ago`};
@@ -592,15 +628,125 @@ $('#subList').addEventListener('change',e=>{const t=e.target,id=t.dataset.subOn|
  if(t.dataset.subOn)s.on=t.checked;else if(CATS[t.value])s.cat=t.value;saveSubs();rebuildSubs();render();renderSubs()});
 $('#s-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
  try{const t=await f.text();if(!/BEGIN:VCALENDAR/i.test(t))throw 0;const cal=ICS.parse(t);
-  const s={id:uid(),name:(cal.name||f.name.replace(/\.ics$/i,'')).slice(0,60),named:true,url:'',cat:'amber',on:true,at:Date.now(),err:'',n:0};
+  const s={id:uid(),name:(cal.name||f.name.replace(/\.ics$/i,'')).slice(0,60),named:true,url:'',cat:'amber',on:true,added:Date.now(),at:Date.now(),err:'',n:0};
   applyCal(s,cal);subs.push(s);saveSubs();rebuildSubs();render();renderSubs();$('#s-msg').textContent=`Imported ${s.n} entries.`}
  catch(err){$('#s-msg').textContent='That file is not an .ics calendar.'}});
 async function refreshStale(){for(const s of subs.filter(s=>s.on&&s.url&&Date.now()-s.at>30*60000))await fetchSub(s)}
 rebuildSubs();
 
+// accounts: Money Thing's Supabase login; each entry and subscription is one row in planner_items
+const SB_URL='https://ylmqvrefuphrbldrslvi.supabase.co';
+const pendingW=new Map();let flushT=0,flushing=false,authStep='signin',authBusy=false;
+const syncedMsg=()=>`Synced to your account (${cloud.email||'signed in'})`;
+function friendly(e){
+ const c=(e&&(e.code||e.error_code||e.error))||'',s=e&&e.status,m=String(e&&e.message||'');
+ if(e instanceof TypeError||/fetch|network/i.test(m)||c==='network')return'Can\'t reach the server. Check your connection.';
+ if(c==='invalid_credentials')return'Username or password is incorrect.';
+ if(c==='email_not_confirmed')return'Confirm your email first: check your inbox for the link.';
+ if(s===429||/rate_limit/.test(c))return'Too many attempts. Wait a few minutes and try again.';
+ if(/mfa|totp/.test(c)||c==='invalid_code'||c==='need_code')return'That code didn\'t work. Use the newest 6-digit code.';
+ if(c==='missing')return'Enter your username or email and your password.';
+ if(c==='use_email')return'Username sign-in isn\'t available here yet. Sign in with your email address instead.';
+ if(/planner_full/.test(m))return'Your planner is full (20,000 entries).';
+ if(c==='PGRST301'||/JWT/i.test(m))return'Your sign-in expired. Sign in again.';
+ return'Something went wrong. Please try again.';
+}
+function cloudPut(kind,id,data){pendingW.set(kind+':'+id,{kind,id,data});flushSoon()}
+function cloudDel(kind,id){pendingW.set(kind+':'+id,{kind,id,del:true});flushSoon()}
+function flushSoon(){clearTimeout(flushT);flushT=setTimeout(flush,300)}
+async function flush(){
+ if(!cloud||flushing||!pendingW.size)return;flushing=true;status('Saving…');
+ const batch=[...pendingW.entries()],ups=batch.filter(([,x])=>!x.del),dels=batch.filter(([,x])=>x.del);let failed=false;
+ try{
+  if(ups.length){const{error}=await sb.from('planner_items').upsert(ups.map(([,x])=>({user_id:cloud.uid,kind:x.kind,id:x.id,data:x.data})),{onConflict:'user_id,kind,id'});if(error)throw error}
+  for(const k of['item','sub']){const ids=dels.filter(([,x])=>x.kind===k).map(([,x])=>x.id);if(ids.length){const{error}=await sb.from('planner_items').delete().eq('kind',k).in('id',ids);if(error)throw error}}
+  for(const[k,x]of batch)if(pendingW.get(k)===x)pendingW.delete(k);
+  if(cloud)status(syncedMsg());
+ }catch(e){failed=true;status('Not saved yet. '+friendly(e)+' Trying again shortly.')}
+ flushing=false;if(cloud&&pendingW.size)flushT=setTimeout(flush,failed?15000:300);
+}
+async function pull(){
+ const rows=[];
+ for(let from=0;;from+=1000){const{data,error}=await sb.from('planner_items').select('kind,id,data').order('kind').order('id').range(from,from+999);if(error)throw error;rows.push(...data);if(data.length<1000)break}
+ const its=[],ss=[];
+ for(const r of rows){if(pendingW.has(r.kind+':'+r.id)||!r.data||typeof r.data!=='object')continue;if(r.kind==='item')its.push(clean({...r.data,id:r.id}));else if(r.kind==='sub')ss.push(r)}
+ for(const p of pendingW.values()){if(p.del)continue;if(p.kind==='item')its.push(clean(p.data));else ss.push({id:p.id,data:p.data})}
+ items=its;
+ const old=new Map(subs.map(s=>[s.id,s]));
+ subs=ss.map(r=>{const d=r.data,s=subFrom(r.id,d,old.get(r.id));if(!s.url&&Array.isArray(d.ev))subCache[s.id]=d.ev;else loadCache(s.id);if(!old.has(s.id))s.n=(subCache[s.id]||[]).length;return s}).sort((a,b)=>a.added-b.added);
+ for(const s of subs)pushed.set(s.id,JSON.stringify(subMeta(s)));
+ rebuildSubs();
+}
+async function toCloud(user){
+ cloud={uid:user.id,email:user.email||''};status('Loading your planner…');renderAcct();
+ try{await pull()}catch(e){status('Couldn\'t load your planner. '+friendly(e));cloud=null;items=lsLoad().map(clean);subs=loadLocalSubs();rebuildSubs();render();renderAcct();return}
+ // Move whatever this browser had saved into the account, once.
+ let moved=0;const have=new Set(items.map(i=>i.id)),urls=new Set(subs.map(s=>s.url).filter(Boolean));
+ for(const it of lsLoad().map(clean))if(!have.has(it.id)){items.push(it);cloudPut('item',it.id,it);moved++}
+ for(const s of loadLocalSubs())if(!(s.url&&urls.has(s.url))&&!subs.some(x=>x.id===s.id)){loadCache(s.id);subs.push(s);moved++}
+ saveSubs();
+ try{localStorage.removeItem('planner.items');localStorage.removeItem('planner.subs')}catch(e){}
+ rebuildSubs();render();renderAcct();if(!pendingW.size)status(syncedMsg());
+ if(moved)toast(`Moved ${moved} thing${moved===1?'':'s'} from this browser into your account`);
+ refreshStale();
+}
+function toLocal(){
+ if(!cloud)return;
+ for(const s of subs){try{localStorage.removeItem('planner.sub.'+s.id)}catch(e){}delete subCache[s.id]}
+ cloud=null;pendingW.clear();pushed.clear();clearTimeout(flushT);
+ items=lsLoad().map(clean);subs=loadLocalSubs();subs.forEach(s=>loadCache(s.id));rebuildSubs();render();renderAcct();status('Saved in this browser');
+}
+function renderAcct(){
+ const b=$('#acctBtn');b.textContent=cloud?'Account':'Sign in';
+ const mfa=authStep==='mfa'&&!cloud;
+ $('#authTitle').textContent=cloud?'Your account':mfa?'Two-step code':'Sign in';
+ $('#authSub').hidden=!!cloud||mfa;$('#authIn').hidden=!!cloud;$('#authOut').hidden=!cloud;$('#aHelp').hidden=!!cloud;
+ $('#aUserL').hidden=$('#aPassL').hidden=mfa;$('#aCodeL').hidden=!mfa;
+ $('#aBtn').hidden=!!cloud;$('#aBtn').textContent=mfa?'Verify':'Sign in';$('#aOut').hidden=!cloud;
+ if(cloud)$('#aWho').textContent=cloud.email||'your account';
+}
+function openAuth(){renderAcct();$('#aMsg').textContent='';const d=$('#auth');if(!d.open){try{d.showModal()}catch(e){d.setAttribute('open','')}}($(authStep==='mfa'?'#aCode':'#aUser')).focus()}
+async function afterSignIn(){
+ const{data:a}=await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+ if(a&&a.nextLevel==='aal2'&&a.currentLevel!=='aal2'){authStep='mfa';openAuth();return}
+ authStep='signin';const{data}=await sb.auth.getSession();if(!data.session)throw{code:'missing'};
+ if($('#auth').open)$('#auth').close();await toCloud(data.session.user);
+}
+$('#authForm').addEventListener('submit',async e=>{
+ e.preventDefault();if(authBusy||!sb)return;authBusy=true;$('#aBtn').disabled=true;$('#aMsg').textContent='One moment…';
+ try{
+  if(authStep==='mfa'){
+   const code=$('#aCode').value.replace(/\s/g,'');if(!/^\d{6}$/.test(code))throw{code:'need_code'};
+   const{data:f}=await sb.auth.mfa.listFactors();const fac=f&&f.totp&&f.totp[0];if(!fac)throw{code:'mfa'};
+   const{error}=await sb.auth.mfa.challengeAndVerify({factorId:fac.id,code});if(error)throw error;$('#aCode').value='';
+  }else{
+   const u=$('#aUser').value.trim().toLowerCase(),pw=$('#aPass').value;if(!u||!pw)throw{code:'missing'};
+   if(u.includes('@')){const{error}=await sb.auth.signInWithPassword({email:u,password:pw});if(error)throw error}
+   else{const{data,error}=await sb.functions.invoke('plaid',{body:{action:'login',username:u,password:pw}});
+    if(error){let c='use_email';try{c=(await error.context.json()).error||c}catch(x){}throw{code:c}}
+    const{error:e2}=await sb.auth.setSession(data);if(e2)throw e2}
+   $('#aPass').value='';
+  }
+  $('#aMsg').textContent='';await afterSignIn();
+ }catch(err){$('#aMsg').textContent=friendly(err)}
+ finally{authBusy=false;$('#aBtn').disabled=false}
+});
+function initAuth(){
+ if(window.claude||!window.supabase)return;
+ try{sb=window.supabase.createClient(SB_URL,PUBKEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'plan-auth'}})}catch(e){return}
+ $('#acctBtn').hidden=false;
+ sb.auth.onAuthStateChange((ev,session)=>{setTimeout(()=>{
+  if(ev==='SIGNED_OUT')toLocal();
+  else if(ev==='INITIAL_SESSION'&&session)afterSignIn().catch(()=>status('Couldn\'t restore your sign-in. Sign in again.'));
+ },0)});
+ const sync=()=>{if(cloud&&!document.hidden&&!pendingW.size&&!flushing)pull().then(render).catch(()=>{})};
+ setInterval(sync,60000);document.addEventListener('visibilitychange',sync);
+}
+
 // load
 items=lsLoad().map(clean);
 render();
+initAuth();
 refreshStale();setInterval(refreshStale,10*60000);
 (async()=>{
  const db=await window.claude?.use?.('db');if(!db)return;
