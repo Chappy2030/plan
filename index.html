@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Planner</title>
-<meta name="claude:search" content="A personal planner and calendar with month, week and agenda views. Add events and to-do tasks with times, colour-coded categories, repeats and notes, tick tasks off, and search everything. The selected day is drawn as a transit line with each item as a stop. Also known as a diary, day planner, schedule or organiser.">
+<meta name="claude:search" content="A personal planner and calendar with month, week and agenda views. Add events and to-do tasks with times, colour-coded categories, repeats and notes, tick tasks off, search everything, and subscribe to outside calendars by iCal (.ics) link or file, such as holiday or shared calendars. The selected day is drawn as a transit line with each item as a stop. Also known as a diary, day planner, schedule or organiser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;800&display=swap" rel="stylesheet">
 <style>
@@ -107,6 +107,29 @@ textarea.f{min-height:72px;resize:vertical}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 .acts .sp{flex:1}
 .btn.del{color:var(--red)}
+.chip.ro{background:transparent;border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-left:4px solid var(--c)}
+.stn.ro{background:var(--c)}
+#f-ro{margin:0;font-size:14px;color:var(--mute)}
+#cal{width:min(560px,calc(100vw - 24px));max-height:calc(100svh - 24px)}
+#cal .box{display:grid;gap:16px;padding:22px}
+#cal h2{margin:0;font-size:22px;font-weight:800}
+#cal h3{margin:0;font-size:17px;font-weight:600}
+#subForm{padding:0;gap:12px}
+#subList{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.sub{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px}
+.sub .sw{width:14px;height:14px;border-radius:50%;background:var(--c)}
+.si strong{display:block;font-weight:600;overflow-wrap:anywhere;line-height:1.3}
+.si small{color:var(--mute);font-size:13px}
+.si em{color:var(--red);font-style:normal}
+.sa{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.btn.sm{min-height:40px;padding:0 10px;font-size:14px}
+.f.sm{min-height:40px;padding:4px 8px;font-size:15px}
+label.chk{display:flex;align-items:center;gap:6px;font-weight:500;min-height:40px;padding-right:6px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px}
+.hint{font-size:13px;color:var(--mute);margin:0}
+#cal details{font-size:14px}
+#cal summary{cursor:pointer;font-weight:600;min-height:32px}
+#cal details ul{margin:6px 0 0;padding-left:20px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:none;gap:12px;align-items:center;z-index:5;max-width:calc(100vw - 32px)}
 #toast.on{display:flex}
 #toast button{background:none;border:0;color:inherit;font-weight:800;min-height:40px;padding:0 10px;text-decoration:underline}
@@ -139,6 +162,7 @@ textarea.f{min-height:72px;resize:vertical}
   <button class="btn" data-view="agenda">Agenda</button>
  </div>
  <input id="q" type="search" placeholder="Search" aria-label="Search events and tasks">
+ <button class="btn" data-act="openCal">Calendars</button>
  <button class="btn pri" data-act="add">+ Add</button>
  <div id="status"><span id="statusText">Saved in this browser</span><span id="backup"> · <button class="link" data-act="export">Export backup</button> · <label class="link">Import<input type="file" id="imp" accept=".json,application/json" hidden></label></span></div>
 </header>
@@ -152,6 +176,7 @@ textarea.f{min-height:72px;resize:vertical}
 <dialog id="dlg">
  <form id="form" method="dialog">
   <h2 id="formTitle">New event</h2>
+  <p id="f-ro" hidden></p>
   <div class="kind">
    <label><input type="radio" name="kind" value="event" id="k-event"> Event</label>
    <label><input type="radio" name="kind" value="task" id="k-task"> Task</label>
@@ -170,12 +195,164 @@ textarea.f{min-height:72px;resize:vertical}
   <div class="acts">
    <button type="button" class="btn del" id="f-del" data-act="delete">Delete</button>
    <span class="sp"></span>
-   <button type="button" class="btn" data-act="cancel">Cancel</button>
-   <button type="submit" class="btn pri">Save</button>
+   <button type="button" class="btn" data-act="cancel" id="f-cancel">Cancel</button>
+   <button type="submit" class="btn pri" id="f-save">Save</button>
   </div>
  </form>
 </dialog>
+<dialog id="cal" aria-labelledby="calTitle">
+ <div class="box">
+  <h2 id="calTitle">Calendars</h2>
+  <ul id="subList"></ul>
+  <form id="subForm">
+   <h3>Subscribe to a calendar</h3>
+   <label>Calendar link (iCal or .ics)<input class="f" id="s-url" inputmode="url" autocomplete="off" placeholder="https://… or webcal://…" required></label>
+   <label>Name<input class="f" id="s-name" maxlength="60" placeholder="Uses the calendar's own name if blank"></label>
+   <fieldset class="cats" id="s-cats"><legend>Colour</legend></fieldset>
+   <div class="acts"><button type="submit" class="btn pri">Subscribe</button></div>
+   <p class="hint" id="s-msg" role="status"></p>
+  </form>
+  <div class="presets">Quick add:
+   <button class="btn sm" data-act="preset" data-name="US holidays" data-url="https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics">US holidays</button>
+   <button class="btn sm" data-act="preset" data-name="UK holidays" data-url="https://calendar.google.com/calendar/ical/en.uk%23holiday%40group.v.calendar.google.com/public/basic.ics">UK holidays</button>
+   <button class="btn sm" data-act="preset" data-name="Canada holidays" data-url="https://calendar.google.com/calendar/ical/en.canadian%23holiday%40group.v.calendar.google.com/public/basic.ics">Canada holidays</button>
+  </div>
+  <details>
+   <summary>Where do I find a calendar's link?</summary>
+   <ul>
+    <li><b>Google Calendar</b> (on a computer): Settings, pick the calendar on the left, then copy <i>Secret address in iCal format</i>.</li>
+    <li><b>Outlook.com</b>: Settings, Calendar, Shared calendars, <i>Publish a calendar</i>, then copy the ICS link.</li>
+    <li><b>Apple iCloud</b>: in Calendar, tap the share icon next to the calendar, turn on <i>Public Calendar</i>, then copy the link.</li>
+    <li>Sports teams, schools and apps often have an <i>Add to calendar</i> or <i>Subscribe</i> link: copy that.</li>
+   </ul>
+   <p class="hint">Subscribed calendars are read-only here and refresh every 30 minutes while the planner is open. Secret links are kept only in this browser.</p>
+  </details>
+  <p class="hint">Or <label class="link">import an .ics file<input type="file" id="s-file" accept=".ics,text/calendar" hidden></label> as a one-time copy that doesn't update.</p>
+  <div class="acts"><span class="sp"></span><button class="btn" data-act="closeCal">Done</button></div>
+ </div>
+</dialog>
 <div id="toast" role="status"><span id="toastMsg"></span><button data-act="undo">Undo</button></div>
+<script id="icsLib">
+// iCalendar (.ics) reader: parses VEVENTs and expands repeats into day-by-day entries.
+var ICS=(()=>{
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const WIN={'Eastern Standard Time':'America/New_York','Central Standard Time':'America/Chicago','Mountain Standard Time':'America/Denver','US Mountain Standard Time':'America/Phoenix','Pacific Standard Time':'America/Los_Angeles','Alaskan Standard Time':'America/Anchorage','Hawaiian Standard Time':'Pacific/Honolulu','Atlantic Standard Time':'America/Halifax','GMT Standard Time':'Europe/London','Greenwich Standard Time':'Atlantic/Reykjavik','W. Europe Standard Time':'Europe/Berlin','Romance Standard Time':'Europe/Paris','Central Europe Standard Time':'Europe/Budapest','Central European Standard Time':'Europe/Warsaw','E. Europe Standard Time':'Europe/Chisinau','FLE Standard Time':'Europe/Kiev','GTB Standard Time':'Europe/Bucharest','Russian Standard Time':'Europe/Moscow','India Standard Time':'Asia/Kolkata','China Standard Time':'Asia/Shanghai','Tokyo Standard Time':'Asia/Tokyo','Korea Standard Time':'Asia/Seoul','Singapore Standard Time':'Asia/Singapore','AUS Eastern Standard Time':'Australia/Sydney','E. Australia Standard Time':'Australia/Brisbane','W. Australia Standard Time':'Australia/Perth','New Zealand Standard Time':'Pacific/Auckland','UTC':'UTC','Coordinated Universal Time':'UTC'};
+const fmts={};
+function tzDate(y,mo,d,h,mi,s,tz){
+ tz=String(tz||'').replace(/^"|"$/g,'');tz=WIN[tz]||(tz.match(/[A-Za-z_]+\/[A-Za-z_+\-]+(\/[A-Za-z_+\-]+)?$/)||[tz])[0];
+ try{
+  const f=fmts[tz]||(fmts[tz]=new Intl.DateTimeFormat('en-US',{timeZone:tz,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'}));
+  const off=t=>{const p={};for(const x of f.formatToParts(new Date(t)))p[x.type]=x.value;return Date.UTC(+p.year,p.month-1,+p.day,+p.hour%24,+p.minute,+p.second)-t};
+  const g=Date.UTC(y,mo-1,d,h,mi,s);let u=g-off(g);u=g-off(u);return new Date(u);
+ }catch(e){return new Date(y,mo-1,d,h,mi,s)}
+}
+function dt(v,p){
+ v=String(v||'').trim();let m=v.match(/^(\d{4})(\d\d)(\d\d)$/);
+ if(m)return{all:true,d:new Date(+m[1],m[2]-1,+m[3])};
+ m=v.match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)?(Z)?$/i);if(!m)return null;
+ const a=[+m[1],+m[2],+m[3],+m[4],+m[5],+(m[6]||0)];
+ if(m[7])return{all:false,d:new Date(Date.UTC(a[0],a[1]-1,a[2],a[3],a[4],a[5])),tz:'UTC',wall:a};
+ if(p&&p.TZID)return{all:false,d:tzDate(a[0],a[1],a[2],a[3],a[4],a[5],p.TZID),tz:p.TZID,wall:a};
+ return{all:false,d:new Date(a[0],a[1]-1,a[2],a[3],a[4],a[5])};
+}
+const unesc=s=>s.replace(/\\([nN,;\\])/g,(_,c)=>c==='n'||c==='N'?'\n':c);
+function durMs(s){const m=String(s||'').match(/^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);if(!m)return 0;return(m[1]==='-'?-1:1)*(((+m[2]||0)*7+(+m[3]||0))*864e5+(+m[4]||0)*36e5+(+m[5]||0)*6e4+(+m[6]||0)*1e3)}
+function parse(text){
+ const lines=String(text).replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n');
+ const cal={name:'',events:[]},stack=[];let ev=null;
+ for(const ln of lines){
+  if(!ln)continue;
+  let q=false,ci=-1;for(let i=0;i<ln.length;i++){const c=ln[i];if(c==='"')q=!q;else if(c===':'&&!q){ci=i;break}}
+  if(ci<0)continue;
+  const parts=ln.slice(0,ci).split(';'),name=parts[0].toUpperCase(),val=ln.slice(ci+1),p={};
+  for(const x of parts.slice(1)){const j=x.indexOf('=');if(j>0)p[x.slice(0,j).toUpperCase()]=x.slice(j+1).replace(/^"|"$/g,'')}
+  if(name==='BEGIN'){const t=val.trim().toUpperCase();stack.push(t);if(t==='VEVENT'&&stack.length===2)ev={ex:[]};continue}
+  if(name==='END'){const t=stack.pop();if(t==='VEVENT'&&ev){cal.events.push(ev);ev=null}continue}
+  if(stack.length===1&&name==='X-WR-CALNAME')cal.name=unesc(val).trim();
+  if(!ev||stack[stack.length-1]!=='VEVENT')continue;
+  switch(name){
+   case'UID':ev.uid=val.trim();break;
+   case'SUMMARY':ev.title=unesc(val).trim();break;
+   case'DESCRIPTION':ev.desc=unesc(val).trim();break;
+   case'LOCATION':ev.loc=unesc(val).trim();break;
+   case'STATUS':ev.status=val.trim().toUpperCase();break;
+   case'DTSTART':ev.start=dt(val,p);break;
+   case'DTEND':ev.end=dt(val,p);break;
+   case'DURATION':ev.dur=val.trim();break;
+   case'RRULE':ev.rrule=val.trim();break;
+   case'EXDATE':for(const v of val.split(',')){const d=dt(v,p);if(d)ev.ex.push(d)}break;
+   case'RECURRENCE-ID':ev.rid=dt(val,p);break;
+  }
+ }
+ return cal;
+}
+const WD={SU:0,MO:1,TU:2,WE:3,TH:4,FR:5,SA:6};
+function occurrences(ev,from,to){
+ if(!ev.rrule)return[ev.start.d];
+ // Repeat on the calendar's own wall clock, then convert each one to a real time (keeps DST right).
+ const tz=ev.start.tz,w=ev.start.wall;
+ const s=tz?new Date(w[0],w[1]-1,w[2],w[3],w[4],w[5]):ev.start.d;
+ const real=!tz?d=>d:tz==='UTC'?d=>new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds())):d=>tzDate(d.getFullYear(),d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds(),tz);
+ const r={};for(const x of ev.rrule.split(';')){const[k,v]=x.split('=');if(k&&v)r[k.trim().toUpperCase()]=v.trim().toUpperCase()}
+ const freq=r.FREQ,iv=Math.max(1,+r.INTERVAL||1),count=+r.COUNT||0;
+ let untilT=Infinity;if(r.UNTIL){const u=dt(r.UNTIL,{});if(u)untilT=u.all?addDays(u.d,1).getTime()-1:u.d.getTime()}
+ const list=k=>(r[k]||'').split(',').filter(Boolean);
+ const byday=list('BYDAY').map(x=>{const m=x.match(/^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/);return m?{n:m[1]?+m[1]:0,w:WD[m[2]]}:null}).filter(Boolean);
+ const bymd=list('BYMONTHDAY').map(Number),bymo=list('BYMONTH').map(Number),setpos=list('BYSETPOS').map(Number);
+ const at=(y,m,d)=>new Date(y,m,d,s.getHours(),s.getMinutes(),s.getSeconds());
+ const monthDays=(y,m)=>{
+  const dim=new Date(y,m+1,0).getDate();let ds=[];
+  if(bymd.length)ds=bymd.map(d=>d<0?dim+1+d:d).filter(d=>d>=1&&d<=dim);
+  else if(byday.length){for(const b of byday){const all=[];for(let d=1;d<=dim;d++)if(new Date(y,m,d).getDay()===b.w)all.push(d);if(b.n>0){if(all[b.n-1])ds.push(all[b.n-1])}else if(b.n<0){if(all[all.length+b.n])ds.push(all[all.length+b.n])}else ds.push(...all)}}
+  else if(s.getDate()<=dim)ds=[s.getDate()];
+  if(bymd.length&&byday.length)ds=ds.filter(d=>byday.some(b=>new Date(y,m,d).getDay()===b.w));
+  ds=[...new Set(ds)].sort((a,b)=>a-b);
+  if(setpos.length){const all=ds;ds=setpos.map(p=>p>0?all[p-1]:all[all.length+p]).filter(Boolean).sort((a,b)=>a-b)}
+  return ds;
+ };
+ const out=[],st=ev.start.d.getTime(),end=Math.min(untilT,to.getTime()),keepFrom=from.getTime()-62*864e5;let n=0;
+ for(let k=0;k<20000;k++){
+  let ps,c=[];
+  if(freq==='DAILY'){ps=at(s.getFullYear(),s.getMonth(),s.getDate()+k*iv);if((!bymo.length||bymo.includes(ps.getMonth()+1))&&(!byday.length||byday.some(b=>b.w===ps.getDay())))c=[ps]}
+  else if(freq==='WEEKLY'){ps=new Date(s.getFullYear(),s.getMonth(),s.getDate()-((s.getDay()+6)%7)+k*7*iv);const days=byday.length?byday.map(b=>b.w):[s.getDay()];c=days.map(w=>at(ps.getFullYear(),ps.getMonth(),ps.getDate()+((w+6)%7))).sort((a,b)=>a-b)}
+  else if(freq==='MONTHLY'){ps=new Date(s.getFullYear(),s.getMonth()+k*iv,1);if(!bymo.length||bymo.includes(ps.getMonth()+1))c=monthDays(ps.getFullYear(),ps.getMonth()).map(d=>at(ps.getFullYear(),ps.getMonth(),d))}
+  else if(freq==='YEARLY'){const y=s.getFullYear()+k*iv;ps=new Date(y,0,1);for(const m of(bymo.length?bymo.map(x=>x-1):[s.getMonth()]))c.push(...monthDays(y,m).map(d=>at(y,m,d)))}
+  else return[s];
+  if(real(ps).getTime()>end+864e5)break;
+  let stop=false;
+  for(const f of c){const d=real(f),t=d.getTime();if(t<st)continue;if(t>end||(count&&n>=count)){stop=true;break}n++;if(t>=keepFrom)out.push(d)}
+  if(stop)break;
+ }
+ return out;
+}
+function expand(cal,today,pastDays=365,futureDays=730){
+ const from=addDays(today,-pastDays),to=addDays(today,futureDays),out=[];
+ const key=x=>x.all?ymd(x.d):x.d.getTime();
+ const over={};for(const e of cal.events)if(e.rid&&e.uid)(over[e.uid]=over[e.uid]||new Set()).add(key(e.rid));
+ for(const e of cal.events){
+  if(!e.start||isNaN(e.start.d)||e.status==='CANCELLED')continue;
+  const all=e.start.all;
+  let dur=e.end&&!isNaN(e.end.d)?e.end.d-e.start.d:e.dur?durMs(e.dur):(all?864e5:0);if(!(dur>=0))dur=0;
+  const ex=new Set(e.ex.map(key)),ov=!e.rid&&e.uid&&over[e.uid];
+  const notes=[e.loc,e.desc].filter(Boolean).join('\n').slice(0,300);
+  for(const d of e.rid?[e.start.d]:occurrences(e,from,to)){
+   const k=all?ymd(d):d.getTime();
+   if(!e.rid&&(ex.has(k)||(ov&&ov.has(k))))continue;
+   if(d.getTime()+Math.max(dur,1)<from.getTime()||d>to)continue;
+   const base=(e.uid||e.title||'')+':'+k+(e.rid?':r':'');
+   if(all){const days=Math.min(62,Math.max(1,Math.round(dur/864e5)));for(let i=0;i<days;i++)out.push({id:base+':'+i,title:(e.title||'(No title)')+(days>1?` (day ${i+1} of ${days})`:''),date:ymd(addDays(d,i)),time:'',end:'',notes})}
+   else{const en=new Date(d.getTime()+dur);out.push({id:base,title:e.title||'(No title)',date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),end:dur&&ymd(en)===ymd(d)?pad(en.getHours())+':'+pad(en.getMinutes()):'',notes})}
+   if(out.length>=6000)return out;
+  }
+ }
+ return out;
+}
+return{parse,expand};
+})();
+if(typeof module!=='undefined')module.exports=ICS;
+</script>
 <script>
 {
 const CATS={blue:'Work',green:'Personal',red:'Important',amber:'Social'};
@@ -195,6 +372,7 @@ const fmtTime=t=>{if(!isTime(t))return'';let[h,m]=t.split(':').map(Number);const
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const today=ymd(new Date());
 const st={view:'month',cursor:today,sel:today,q:''};
+let subView=[],subs=[];
 let items=[],remote=false,hideSamples=false,col=null,editing=null,lastDeleted=null,toastTimer=0;
 try{const v=JSON.parse(localStorage.getItem('planner.ui')||'{}');if(['month','week','agenda'].includes(v.view))st.view=v.view;hideSamples=!!v.hideSamples}catch(e){}
 const saveUi=()=>{try{localStorage.setItem('planner.ui',JSON.stringify({view:st.view,hideSamples}))}catch(e){}};
@@ -214,7 +392,7 @@ const samples=(()=>{const t=parse(today),o=n=>ymd(addDays(t,n));return[
  {title:'Call mum',date:o(-2),cat:'green',repeat:'weekly',kind:'task'},
  {title:'Submit timesheet',date:o(3),cat:'blue',kind:'task'}
 ].map((x,i)=>({...clean({...x,id:'sample'+i}),sample:true}))})();
-const list=()=>items.length?items:(hideSamples?[]:samples);
+const list=()=>(items.length?items:(hideSamples||subView.length?[]:samples)).concat(subView);
 
 function occurs(it,ds){
  if(ds===it.date)return true;
@@ -230,7 +408,7 @@ function occurs(it,ds){
 const sortT=(x,y)=>(x.time||'').localeCompare(y.time||'')||x.title.localeCompare(y.title);
 const itemsOn=ds=>list().filter(it=>occurs(it,ds)).sort(sortT);
 const isDone=(it,ds)=>it.done.includes(ds);
-const chip=(it,ds)=>`<span class="chip c-${it.cat}${it.kind==='task'&&isDone(it,ds)?' done':''}" data-id="${esc(it.id)}" data-d="${ds}">${it.kind==='task'?'☐ ':''}${it.time?`<b>${fmtTime(it.time)}</b> `:''}${esc(it.title)}</span>`;
+const chip=(it,ds)=>`<span class="chip c-${it.cat}${it.ro?' ro':''}${it.kind==='task'&&isDone(it,ds)?' done':''}" data-id="${esc(it.id)}" data-d="${ds}">${it.kind==='task'?'☐ ':''}${it.time?`<b>${fmtTime(it.time)}</b> `:''}${esc(it.title)}</span>`;
 
 function renderTitle(){
  const c=parse(st.cursor);let t=MONTHS[c.getMonth()]+' '+c.getFullYear();
@@ -274,14 +452,14 @@ function renderDay(){
  const rel=st.sel===today?'Today':st.sel===ymd(addDays(parse(today),1))?'Tomorrow':st.sel===ymd(addDays(parse(today),-1))?'Yesterday':'';
  const sub=[rel,its.length?`${its.length} item${its.length>1?'s':''}`:'',open?`${open} task${open>1?'s':''} to do`:''].filter(Boolean).join(' · ');
  $('#day').innerHTML=`<h2>${LONG[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}</h2><p class="sub">${sub||'&nbsp;'}</p>`+
- (its.length?`<ol class="route">${its.map(it=>{const dn=isDone(it,st.sel);return`<li class="stop c-${it.cat}${it.kind==='task'&&dn?' done':''}"><span class="t">${it.time?fmtTime(it.time):'All day'}${it.end?`<small>to ${fmtTime(it.end)}</small>`:''}</span>${it.kind==='task'?`<button class="stn task" role="checkbox" aria-checked="${dn}" aria-label="Done: ${esc(it.title)}" data-act="toggle" data-id="${esc(it.id)}">${dn?'✓':''}</button>`:`<span class="stn"></span>`}<button class="what" data-act="edit" data-id="${esc(it.id)}"><strong>${esc(it.title)}</strong>${it.repeat!=='none'||it.notes?`<span>${[REP[it.repeat],it.notes].filter(Boolean).map(esc).join(' · ')}</span>`:''}</button></li>`}).join('')}</ol>`:`<p class="noitems">Nothing planned. A free day.</p>`)+
- `<button class="btn pri" data-act="add">+ Add to this day</button><div class="legend">${Object.entries(CATS).map(([k,v])=>`<span class="c-${k}"><i></i>${v}</span>`).join('')}</div>`;
+ (its.length?`<ol class="route">${its.map(it=>{const dn=isDone(it,st.sel);return`<li class="stop c-${it.cat}${it.kind==='task'&&dn?' done':''}"><span class="t">${it.time?fmtTime(it.time):'All day'}${it.end?`<small>to ${fmtTime(it.end)}</small>`:''}</span>${it.kind==='task'?`<button class="stn task" role="checkbox" aria-checked="${dn}" aria-label="Done: ${esc(it.title)}" data-act="toggle" data-id="${esc(it.id)}">${dn?'✓':''}</button>`:`<span class="stn${it.ro?' ro':''}"></span>`}<button class="what" data-act="edit" data-id="${esc(it.id)}"><strong>${esc(it.title)}</strong>${it.ro||it.repeat!=='none'||it.notes?`<span>${[it.ro?subName(it.sub):'',REP[it.repeat],it.notes].filter(Boolean).map(esc).join(' · ')}</span>`:''}</button></li>`}).join('')}</ol>`:`<p class="noitems">Nothing planned. A free day.</p>`)+
+ `<button class="btn pri" data-act="add">+ Add to this day</button><div class="legend">${Object.entries(CATS).map(([k,v])=>`<span class="c-${k}"><i></i>${v}</span>`).join('')}${subs.filter(s=>s.on).map(s=>`<span class="c-${s.cat}"><i></i>${esc(s.name)}</span>`).join('')}</div>`;
 }
 function render(){
  renderTitle();
  if(st.q)renderSearch();else if(st.view==='week')renderWeek();else if(st.view==='agenda')renderAgenda();else renderMonth();
  renderDay();
- $('#sampleNote').hidden=!(items.length===0&&!hideSamples);
+ $('#sampleNote').hidden=!(items.length===0&&!hideSamples&&!subView.length);
 }
 
 // persistence
@@ -306,16 +484,21 @@ const dlg=$('#dlg');
 $('#f-cats').insertAdjacentHTML('beforeend',Object.entries(CATS).map(([k,v])=>`<label class="c-${k}"><input type="radio" name="cat" value="${k}" id="cat-${k}"> ${v}</label>`).join(''));
 function openForm(it,ds){
  editing=it||null;const x=it||{title:'',date:ds||st.sel,time:'',end:'',cat:'blue',kind:'event',repeat:'none',notes:''};
- $('#formTitle').textContent=it?'Edit':'New entry';
+ const ro=!!(it&&it.ro);
+ $('#formTitle').textContent=ro?'Calendar event':it?'Edit':'New entry';
  $('#f-title').value=x.title;$('#f-date').value=x.date;$('#f-time').value=x.time;$('#f-end').value=x.end;
  $('#f-repeat').value=x.repeat;$('#f-notes').value=x.notes;
  $('#k-'+x.kind).checked=true;$('#cat-'+x.cat).checked=true;
- $('#f-del').hidden=!it;
+ $('#form').querySelectorAll('input,select,textarea').forEach(el=>el.disabled=ro);
+ $('#f-ro').hidden=!ro;if(ro)$('#f-ro').textContent=`From “${subName(it.sub)}”. It's read-only here: change it in that calendar's own app.`;
+ $('#f-save').hidden=ro;$('#f-cancel').textContent=ro?'Close':'Cancel';
+ $('#f-del').hidden=!it||ro;
  try{dlg.showModal()}catch(e){dlg.setAttribute('open','')}
- $('#f-title').focus();
+ (ro?$('#f-cancel'):$('#f-title')).focus();
 }
 $('#form').addEventListener('submit',e=>{
  e.preventDefault();
+ if(editing&&editing.ro){dlg.close();return}
  const f=new FormData(e.target);
  let base=editing&&!editing.sample?editing:{id:uid(),done:[]};
  const it=clean({...base,title:$('#f-title').value.trim()||'Untitled',date:$('#f-date').value,time:$('#f-time').value,end:$('#f-end').value,cat:f.get('cat'),kind:f.get('kind'),repeat:$('#f-repeat').value,notes:$('#f-notes').value.trim()});
@@ -350,6 +533,12 @@ document.addEventListener('click',e=>{
   lastDeleted=editing;items=items.filter(x=>x.id!==editing.id);unpersist(editing.id);render();toast(`Deleted “${editing.title}”`)}
  else if(a==='undo'){if(lastDeleted){upsert(lastDeleted);lastDeleted=null;render()}$('#toast').classList.remove('on')}
  else if(a==='export')exportBackup();
+ else if(a==='openCal'){renderSubs();$('#s-msg').textContent='';try{$('#cal').showModal()}catch(e){$('#cal').setAttribute('open','')}}
+ else if(a==='closeCal')$('#cal').close();
+ else if(a==='preset')addSub(b.dataset.url,b.dataset.name,'red');
+ else if(a==='subRefresh'){const s=subs.find(x=>x.id===id);if(s)fetchSub(s)}
+ else if(a==='subDel'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Tap again to remove';return}
+  subs=subs.filter(x=>x.id!==id);delete subCache[id];try{localStorage.removeItem('planner.sub.'+id)}catch(e){}saveSubs();rebuildSubs();render();renderSubs()}
  else if(a==='clearSamples'){hideSamples=true;saveUi();render()}
 });
 $('#grid').addEventListener('dblclick',e=>{const c=e.target.closest('.cell');if(c)openForm(null,c.dataset.d)});
@@ -361,9 +550,56 @@ $('#grid').addEventListener('keydown',e=>{
 $('#q').addEventListener('input',e=>{st.q=e.target.value.trim();render()});
 document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea,select,dialog'))return;if(e.key==='n'){e.preventDefault();openForm(null,st.sel)}else if(e.key==='t'){st.cursor=st.sel=today;render()}});
 
+// subscribed calendars
+const PROXY='https://ylmqvrefuphrbldrslvi.supabase.co/functions/v1/ics';
+const COLN={blue:'Blue',green:'Green',red:'Red',amber:'Amber'};
+const subCache={};
+try{const a=JSON.parse(localStorage.getItem('planner.subs')||'[]');if(Array.isArray(a))subs=a.filter(s=>s&&typeof s.id==='string').map(s=>({id:s.id,name:String(s.name||'Calendar').slice(0,60),url:typeof s.url==='string'?s.url:'',cat:CATS[s.cat]?s.cat:'green',on:s.on!==false,at:+s.at||0,err:String(s.err||''),n:+s.n||0,named:!!s.named}))}catch(e){}
+for(const s of subs){try{const a=JSON.parse(localStorage.getItem('planner.sub.'+s.id)||'[]');subCache[s.id]=Array.isArray(a)?a:[]}catch(e){subCache[s.id]=[]}}
+const saveSubs=()=>{try{localStorage.setItem('planner.subs',JSON.stringify(subs.map(({busy,...s})=>s)))}catch(e){}};
+const subName=id=>subs.find(s=>s.id===id)?.name||'a subscribed calendar';
+function rebuildSubs(){subView=subs.filter(s=>s.on).flatMap(s=>(subCache[s.id]||[]).map(x=>({id:s.id+':'+String(x.id),title:String(x.title||'(No title)').slice(0,200),date:isDate(x.date)?x.date:'0000-00-00',time:isTime(x.time)?x.time:'',end:isTime(x.end)?x.end:'',notes:String(x.notes||''),cat:s.cat,kind:'event',repeat:'none',done:[],ro:true,sub:s.id})))}
+function storeSub(s,arr){subCache[s.id]=arr;try{localStorage.setItem('planner.sub.'+s.id,JSON.stringify(arr))}catch(e){s.err='Showing now, but too big to keep for next time'}}
+function applyCal(s,cal){const arr=ICS.expand(cal,parse(today));s.n=arr.length;s.at=Date.now();if(!s.named&&cal.name)s.name=cal.name.slice(0,60);storeSub(s,arr)}
+async function fetchSub(s){
+ if(!s.url||s.busy)return;s.busy=true;renderSubs();
+ try{
+  const r=await fetch(PROXY,{method:'POST',headers:{'content-type':'text/plain'},body:s.url});
+  const t=await r.text();
+  if(!r.ok)throw new Error(t.slice(0,160)||'Error '+r.status);
+  s.err='';applyCal(s,ICS.parse(t));
+ }catch(e){s.err=e instanceof TypeError?'Couldn\'t reach the calendar service. Calendar links work on plan.chappy.fish.':String(e.message||e)}
+ s.busy=false;saveSubs();rebuildSubs();render();renderSubs();
+}
+function addSub(url,name,cat){
+ url=String(url||'').trim().replace(/^webcals?:\/\//i,'https://');
+ if(!/^https?:\/\/\S+$/i.test(url)){$('#s-msg').textContent='Paste a link that starts with https:// or webcal://';return}
+ if(subs.some(s=>s.url===url)){$('#s-msg').textContent='You already subscribe to that calendar.';return}
+ const s={id:uid(),name:name||'New calendar',named:!!name,url,cat:CATS[cat]?cat:'green',on:true,at:0,err:'',n:0};
+ subs.push(s);saveSubs();$('#s-msg').textContent='';fetchSub(s);
+}
+const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'Updated just now':m<60?`Updated ${m} min ago`:m<1440?`Updated ${Math.round(m/60)} h ago`:`Updated ${Math.round(m/1440)} d ago`};
+function renderSubs(){
+ $('#subList').innerHTML=subs.length?subs.map(s=>{const id=esc(s.id);
+  const info=s.busy?'Loading…':s.err?`<em>${esc(s.err)}</em>`:esc((s.url?(s.at?ago(s.at):'Not loaded yet'):'Imported file')+` · ${s.n} entr${s.n===1?'y':'ies'}`);
+  return`<li class="sub c-${s.cat}"><span class="sw"></span><div class="si"><strong>${esc(s.name)}</strong><small>${info}</small></div><div class="sa"><label class="chk"><input type="checkbox" data-sub-on="${id}"${s.on?' checked':''}> Show</label><select class="f sm" data-sub-cat="${id}" aria-label="Colour">${Object.keys(CATS).map(k=>`<option value="${k}"${k===s.cat?' selected':''}>${COLN[k]}</option>`).join('')}</select>${s.url?`<button class="btn sm" data-act="subRefresh" data-id="${id}">Refresh</button>`:''}<button class="btn sm del" data-act="subDel" data-id="${id}">Remove</button></div></li>`}).join(''):'<li class="hint">No calendars yet. Paste a link below or use a quick add.</li>';
+}
+$('#s-cats').insertAdjacentHTML('beforeend',Object.keys(CATS).map(k=>`<label class="c-${k}"><input type="radio" name="scat" value="${k}" id="scat-${k}"${k==='green'?' checked':''}> ${COLN[k]}</label>`).join(''));
+$('#subForm').addEventListener('submit',e=>{e.preventDefault();const before=subs.length;addSub($('#s-url').value,$('#s-name').value.trim(),new FormData(e.target).get('scat'));if(subs.length>before){$('#s-url').value='';$('#s-name').value=''}});
+$('#subList').addEventListener('change',e=>{const t=e.target,id=t.dataset.subOn||t.dataset.subCat,s=subs.find(x=>x.id===id);if(!s)return;
+ if(t.dataset.subOn)s.on=t.checked;else if(CATS[t.value])s.cat=t.value;saveSubs();rebuildSubs();render();renderSubs()});
+$('#s-file').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+ try{const t=await f.text();if(!/BEGIN:VCALENDAR/i.test(t))throw 0;const cal=ICS.parse(t);
+  const s={id:uid(),name:(cal.name||f.name.replace(/\.ics$/i,'')).slice(0,60),named:true,url:'',cat:'amber',on:true,at:Date.now(),err:'',n:0};
+  applyCal(s,cal);subs.push(s);saveSubs();rebuildSubs();render();renderSubs();$('#s-msg').textContent=`Imported ${s.n} entries.`}
+ catch(err){$('#s-msg').textContent='That file is not an .ics calendar.'}});
+async function refreshStale(){for(const s of subs.filter(s=>s.on&&s.url&&Date.now()-s.at>30*60000))await fetchSub(s)}
+rebuildSubs();
+
 // load
 items=lsLoad().map(clean);
 render();
+refreshStale();setInterval(refreshStale,10*60000);
 (async()=>{
  const db=await window.claude?.use?.('db');if(!db)return;
  try{
