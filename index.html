@@ -645,9 +645,7 @@ function friendly(e){
  if(c==='email_not_confirmed')return'Confirm your email first: check your inbox for the link.';
  if(s===429||/rate_limit/.test(c))return'Too many attempts. Wait a few minutes and try again.';
  if(/mfa|totp/.test(c)||c==='invalid_code'||c==='need_code')return'That code didn\'t work. Use the newest 6-digit code.';
- if(c==='missing')return'Enter your username or email and your password.';
- if(c==='use_email')return'Username sign-in isn\'t available here yet. Sign in with your email address instead.';
- if(/planner_full/.test(m))return'Your planner is full (20,000 entries).';
+ if(c==='missing')return'Enter your username or email and your password.'; if(/planner_full/.test(m))return'Your planner is full (20,000 entries).';
  if(c==='PGRST301'||/JWT/i.test(m))return'Your sign-in expired. Sign in again.';
  return'Something went wrong. Please try again.';
 }
@@ -723,7 +721,7 @@ $('#authForm').addEventListener('submit',async e=>{
    const u=$('#aUser').value.trim().toLowerCase(),pw=$('#aPass').value;if(!u||!pw)throw{code:'missing'};
    if(u.includes('@')){const{error}=await sb.auth.signInWithPassword({email:u,password:pw});if(error)throw error}
    else{const{data,error}=await sb.functions.invoke('plaid',{body:{action:'login',username:u,password:pw}});
-    if(error){let c='use_email';try{c=(await error.context.json()).error||c}catch(x){}throw{code:c}}
+    if(error){let c='network';try{c=(await error.context.json()).error||c}catch(x){}throw{code:c}}
     const{error:e2}=await sb.auth.setSession(data);if(e2)throw e2}
    $('#aPass').value='';
   }
