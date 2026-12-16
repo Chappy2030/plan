@@ -298,6 +298,7 @@ label.chk{display:flex;align-items:center;gap:6px;color:var(--ink);font-weight:5
 </dialog>
 <div id="toast" role="status"><span id="toastMsg"></span><button data-act="undo">Undo</button></div>
 <script src="vendor/supabase-2.119.2.js"></script>
+<script src="sso.js"></script>
 <script id="icsLib">
 // iCalendar (.ics) reader: parses VEVENTs and expands repeats into day-by-day entries.
 var ICS=(()=>{
@@ -783,7 +784,7 @@ $('#authForm').addEventListener('submit',async e=>{
 });
 function initAuth(){
  if(window.claude||!window.supabase)return;
- try{sb=window.supabase.createClient(SB_URL,PUBKEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'plan-auth'}})}catch(e){return}
+ try{sb=window.supabase.createClient(SB_URL,PUBKEY,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:'chappy-auth',storage:window.chappySSO}})}catch(e){return}
  $('#acctBtn').hidden=false;
  sb.auth.onAuthStateChange((ev,session)=>{setTimeout(()=>{
   if(ev==='SIGNED_OUT')toLocal();
